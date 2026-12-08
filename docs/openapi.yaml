@@ -6,7 +6,7 @@ info:
   title: 맛로그 API
   version: 0.1.0
   description: |
-    맛집 탐방 커뮤니티 '맛로그'의 1주 차(P0) API 명세입니다.
+    맛집 예약 + 리뷰 서비스 '맛로그'의 1주 차(P0) API 명세입니다.
 
     - 성공 응답: `{ "data": ..., "error": null }`
     - 실패 응답: `{ "data": null, "error": { "code": "...", "message": "..." } }`
@@ -20,6 +20,12 @@ servers:
 tags:
   - name: 회원
     description: 회원가입, 로그인, 프로필
+  - name: 맛집
+    description: 맛집 등록, 검색, 상세
+  - name: 예약
+    description: 예약 시간대 관리, 예약, 취소
+  - name: 리뷰
+    description: 사진 업로드, 리뷰 작성·조회·수정·삭제
 
 # 기본값은 '로그인 필요'. 로그인 없이 쓰는 API에만 security: [] 를 적는다.
 security:
@@ -43,6 +49,7 @@ paths:
               email: minji@example.com
               password: matlog1234
               nickname: 민지
+              role: CUSTOMER
       responses:
         '201':
           description: 가입 성공
@@ -58,6 +65,7 @@ paths:
                   id: usr_minji01
                   email: minji@example.com
                   nickname: 민지
+                  role: CUSTOMER
                   createdAt: '2026-12-08T19:00:00+09:00'
                 error: null
         '400':
@@ -92,6 +100,7 @@ paths:
                   id: usr_minji01
                   email: minji@example.com
                   nickname: 민지
+                  role: CUSTOMER
                   createdAt: '2026-12-08T19:00:00+09:00'
                 error: null
         '401':
@@ -153,6 +162,7 @@ paths:
                   id: usr_minji01
                   email: minji@example.com
                   nickname: 민지
+                  role: CUSTOMER
                   createdAt: '2026-12-08T19:00:00+09:00'
                 error: null
         '400':
@@ -181,6 +191,892 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /restaurants:
+    post:
+      tags: [맛집]
+      operationId: createRestaurant
+      summary: 맛집 등록
+      description: |
+        매장 관리자(OWNER)와 서비스 관리자(ADMIN)만 등록할 수 있습니다.
+        이름과 주소가 모두 같은 맛집은 한 번만 등록할 수 있습니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRestaurantRequest'
+            example:
+              name: 스시 하루
+              category: OMAKASE
+              region: SEOUL
+              address: 서울특별시 강남구 예시로 12
+      responses:
+        '201':
+          description: 등록 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestaurantResponse'
+              example:
+                data:
+                  id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                  name: 스시 하루
+                  category: OMAKASE
+                  region: SEOUL
+                  address: 서울특별시 강남구 예시로 12
+                  averageRating: null
+                  reviewCount: 0
+                  createdAt: '2026-12-08T19:00:00+09:00'
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 이미 등록된 맛집
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                data: null
+                error:
+                  code: RESTAURANT_ALREADY_EXISTS
+                  message: 이미 등록된 맛집입니다.
+    get:
+      tags: [맛집]
+      operationId: searchRestaurants
+      summary: 맛집 검색
+      description: |
+        조건을 여러 개 보내면 모두 만족하는 맛집만 찾습니다. 조건이 없으면 전체 목록입니다.
+        정렬 값이 같으면 최근에 등록된 맛집이 먼저 나옵니다. 결과가 없으면 404가 아니라 빈 목록을 돌려줍니다.
+      security: []
+      parameters:
+        - name: keyword
+          in: query
+          description: 맛집 이름에 포함된 글자
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 50
+          example: 스시
+        - name: category
+          in: query
+          description: 맛집 종류
+          schema:
+            $ref: '#/components/schemas/RestaurantCategory'
+        - name: region
+          in: query
+          description: 지역 (시·도)
+          schema:
+            $ref: '#/components/schemas/Region'
+        - name: sort
+          in: query
+          description: |
+            정렬 기준
+            - `LATEST`: 최근 등록순
+            - `RATING`: 평균 별점 높은 순 (리뷰가 없는 맛집은 맨 뒤)
+            - `REVIEW_COUNT`: 리뷰 많은 순
+            - `POPULAR`: 인기순 (취소된 예약을 뺀 누적 예약 건수가 많은 순)
+          schema:
+            type: string
+            enum: [LATEST, RATING, REVIEW_COUNT, POPULAR]
+            default: LATEST
+        - name: page
+          in: query
+          description: 페이지 번호 (1부터 시작)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: size
+          in: query
+          description: 한 페이지에 담을 개수
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: 검색 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestaurantPageResponse'
+              examples:
+                found:
+                  summary: 결과가 있을 때
+                  value:
+                    data:
+                      items:
+                        - id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                          name: 스시 하루
+                          category: OMAKASE
+                          region: SEOUL
+                          address: 서울특별시 강남구 예시로 12
+                          averageRating: 4.5
+                          reviewCount: 12
+                          createdAt: '2026-12-08T19:00:00+09:00'
+                        - id: 8a1d5e70-2c3b-4f69-8b12-7e6f5d4c3b2a
+                          name: 바다 스시
+                          category: OMAKASE
+                          region: BUSAN
+                          address: 부산광역시 해운대구 예시로 34
+                          averageRating: null
+                          reviewCount: 0
+                          createdAt: '2026-12-07T12:00:00+09:00'
+                      page: 1
+                      size: 20
+                      totalCount: 2
+                    error: null
+                empty:
+                  summary: 결과가 없을 때
+                  value:
+                    data:
+                      items: []
+                      page: 1
+                      size: 20
+                      totalCount: 0
+                    error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /restaurants/{restaurantId}:
+    get:
+      tags: [맛집]
+      operationId: getRestaurant
+      summary: 맛집 상세 조회
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RestaurantId'
+      responses:
+        '200':
+          description: 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestaurantResponse'
+              example:
+                data:
+                  id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                  name: 스시 하루
+                  category: OMAKASE
+                  region: SEOUL
+                  address: 서울특별시 강남구 예시로 12
+                  averageRating: 4.5
+                  reviewCount: 12
+                  createdAt: '2026-12-08T19:00:00+09:00'
+                error: null
+        '404':
+          $ref: '#/components/responses/RestaurantNotFound'
+
+  /users/me/restaurants:
+    get:
+      tags: [맛집]
+      operationId: listMyRestaurants
+      summary: 내가 등록한 맛집 목록
+      description: 매장 관리 화면에서 사용합니다. 최근에 등록한 순서이며, 등록한 맛집이 없으면 빈 목록을 돌려줍니다.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestaurantCursorResponse'
+              example:
+                data:
+                  items:
+                    - id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                      name: 스시 하루
+                      category: OMAKASE
+                      region: SEOUL
+                      address: 서울특별시 강남구 예시로 12
+                      averageRating: 4.5
+                      reviewCount: 12
+                      createdAt: '2026-12-08T19:00:00+09:00'
+                  nextCursor: null
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /restaurants/{restaurantId}/time-slots:
+    post:
+      tags: [예약]
+      operationId: createTimeSlot
+      summary: 예약 시간대 등록
+      description: |
+        맛집을 등록한 본인만 시간대를 열 수 있습니다.
+        시작 시각은 현재보다 뒤여야 하며, 지난 시각이면 400으로 응답합니다.
+      parameters:
+        - $ref: '#/components/parameters/RestaurantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTimeSlotRequest'
+            example:
+              startAt: '2026-12-20T19:00:00+09:00'
+              capacity: 8
+      responses:
+        '201':
+          description: 등록 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeSlotResponse'
+              example:
+                data:
+                  id: b7c1f0a2-5d3e-4c86-a1f4-9e8d7c6b5a40
+                  startAt: '2026-12-20T19:00:00+09:00'
+                  capacity: 8
+                  remainingCount: 8
+                  cancelDeadline: '2026-12-17T23:59:59+09:00'
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/RestaurantNotFound'
+        '409':
+          description: 같은 시각의 시간대가 이미 있음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                data: null
+                error:
+                  code: TIME_SLOT_ALREADY_EXISTS
+                  message: 이미 등록된 시간대입니다.
+    get:
+      tags: [예약]
+      operationId: listTimeSlots
+      summary: 날짜별 예약 시간대 조회
+      description: |
+        하루치 시간대를 이른 순서로 모두 돌려줍니다. 이미 시작한 시간대는 제외합니다.
+        마감된 시간대도 `remainingCount: 0`으로 포함하므로, 화면에서 예약 가능한 시간대만 골라 보여 줍니다.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RestaurantId'
+        - $ref: '#/components/parameters/ReservationDate'
+      responses:
+        '200':
+          description: 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeSlotListResponse'
+              examples:
+                found:
+                  summary: 시간대가 있을 때
+                  value:
+                    data:
+                      items:
+                        - id: a4e2d9c8-1b7f-4a53-8e60-2f3d4c5b6a71
+                          startAt: '2026-12-20T17:00:00+09:00'
+                          capacity: 8
+                          remainingCount: 0
+                          cancelDeadline: '2026-12-17T23:59:59+09:00'
+                        - id: b7c1f0a2-5d3e-4c86-a1f4-9e8d7c6b5a40
+                          startAt: '2026-12-20T19:00:00+09:00'
+                          capacity: 8
+                          remainingCount: 4
+                          cancelDeadline: '2026-12-17T23:59:59+09:00'
+                    error: null
+                empty:
+                  summary: 시간대가 없을 때
+                  value:
+                    data:
+                      items: []
+                    error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/RestaurantNotFound'
+
+  /restaurants/{restaurantId}/reservations:
+    get:
+      tags: [예약]
+      operationId: listRestaurantReservations
+      summary: 매장의 날짜별 예약 목록
+      description: |
+        맛집을 등록한 본인만 볼 수 있습니다.
+        하루치 예약을 시작 시각이 이른 순서로 모두 돌려주며, 취소된 예약도 포함합니다.
+      parameters:
+        - $ref: '#/components/parameters/RestaurantId'
+        - $ref: '#/components/parameters/ReservationDate'
+      responses:
+        '200':
+          description: 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestaurantReservationListResponse'
+              example:
+                data:
+                  items:
+                    - id: c9d8e7f6-3a2b-4c1d-9e0f-5a6b7c8d9e01
+                      customer:
+                        id: usr_minji01
+                        nickname: 민지
+                      startAt: '2026-12-20T19:00:00+09:00'
+                      partySize: 4
+                      status: CONFIRMED
+                      createdAt: '2026-12-08T19:30:00+09:00'
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/RestaurantNotFound'
+
+  /reservations:
+    post:
+      tags: [예약]
+      operationId: createReservation
+      summary: 예약하기
+      description: |
+        손님(CUSTOMER)만 예약할 수 있으며, 매장 승인 없이 바로 확정됩니다.
+        같은 시간대에는 한 번만 예약할 수 있고, 취소한 뒤에는 다시 예약할 수 있습니다.
+        취소 마감이 지난 시간대도 예약할 수 있지만, 예약한 뒤에는 취소할 수 없습니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReservationRequest'
+            example:
+              timeSlotId: b7c1f0a2-5d3e-4c86-a1f4-9e8d7c6b5a40
+              partySize: 4
+      responses:
+        '201':
+          description: 예약 확정
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationResponse'
+              example:
+                data:
+                  id: c9d8e7f6-3a2b-4c1d-9e0f-5a6b7c8d9e01
+                  restaurant:
+                    id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                    name: 스시 하루
+                  startAt: '2026-12-20T19:00:00+09:00'
+                  partySize: 4
+                  status: CONFIRMED
+                  cancelDeadline: '2026-12-17T23:59:59+09:00'
+                  createdAt: '2026-12-08T19:30:00+09:00'
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 시간대를 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                data: null
+                error:
+                  code: TIME_SLOT_NOT_FOUND
+                  message: 예약 시간대를 찾을 수 없습니다.
+        '409':
+          description: 현재 상태와 충돌해 예약할 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                full:
+                  summary: 남은 자리가 예약 인원보다 적음
+                  value:
+                    data: null
+                    error:
+                      code: TIME_SLOT_FULL
+                      message: 남은 자리가 부족합니다.
+                duplicated:
+                  summary: 같은 시간대를 이미 예약함
+                  value:
+                    data: null
+                    error:
+                      code: RESERVATION_ALREADY_EXISTS
+                      message: 이미 예약한 시간대입니다.
+                closed:
+                  summary: 이미 시작한 시간대
+                  value:
+                    data: null
+                    error:
+                      code: TIME_SLOT_CLOSED
+                      message: 예약할 수 있는 시간이 지났습니다.
+
+  /reservations/{reservationId}:
+    patch:
+      tags: [예약]
+      operationId: cancelReservation
+      summary: 예약 취소
+      description: |
+        예약한 본인만 취소할 수 있습니다. 예약 날짜 3일 전 23:59:59(한국 시간)까지 가능합니다.
+        기록이 남도록 삭제하지 않고 상태를 `CANCELLED`로 바꾸며, 예약 인원만큼 자리가 다시 열립니다.
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelReservationRequest'
+            example:
+              status: CANCELLED
+      responses:
+        '200':
+          description: 취소 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationResponse'
+              example:
+                data:
+                  id: c9d8e7f6-3a2b-4c1d-9e0f-5a6b7c8d9e01
+                  restaurant:
+                    id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                    name: 스시 하루
+                  startAt: '2026-12-20T19:00:00+09:00'
+                  partySize: 4
+                  status: CANCELLED
+                  cancelDeadline: '2026-12-17T23:59:59+09:00'
+                  createdAt: '2026-12-08T19:30:00+09:00'
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 예약을 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                data: null
+                error:
+                  code: RESERVATION_NOT_FOUND
+                  message: 예약을 찾을 수 없습니다.
+        '409':
+          description: 현재 상태와 충돌해 취소할 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                deadlinePassed:
+                  summary: 취소 마감이 지남
+                  value:
+                    data: null
+                    error:
+                      code: CANCEL_DEADLINE_PASSED
+                      message: 예약 날짜 3일 전까지만 취소할 수 있습니다.
+                alreadyCancelled:
+                  summary: 이미 취소됨
+                  value:
+                    data: null
+                    error:
+                      code: RESERVATION_ALREADY_CANCELLED
+                      message: 이미 취소된 예약입니다.
+
+  /users/me/reservations:
+    get:
+      tags: [예약]
+      operationId: listMyReservations
+      summary: 내 예약 목록
+      description: 최근에 예약한 순서로 돌려주며, 취소된 예약도 포함합니다.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationCursorResponse'
+              example:
+                data:
+                  items:
+                    - id: c9d8e7f6-3a2b-4c1d-9e0f-5a6b7c8d9e01
+                      restaurant:
+                        id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                        name: 스시 하루
+                      startAt: '2026-12-20T19:00:00+09:00'
+                      partySize: 4
+                      status: CONFIRMED
+                      cancelDeadline: '2026-12-17T23:59:59+09:00'
+                      createdAt: '2026-12-08T19:30:00+09:00'
+                  nextCursor: null
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /uploads:
+    post:
+      tags: [리뷰]
+      operationId: createUpload
+      summary: 사진 업로드 주소 발급
+      description: |
+        손님(CUSTOMER)만 사용할 수 있습니다. 사진 한 장마다 한 번씩 요청합니다.
+
+        1. 리뷰 창을 열 때가 아니라 등록(수정) 버튼을 눌렀을 때 이 API로 `uploadUrl`과 `photoKey`를 받습니다.
+        2. 브라우저가 `uploadUrl`에 사진을 `PUT`으로 직접 올립니다. 아래 두 헤더를 반드시 함께 보냅니다.
+           - `Content-Type`: 이 API에 보낸 `contentType`과 같은 값
+           - `If-None-Match: *`: 같은 이름의 파일이 없을 때만 저장 (덮어쓰기 금지)
+        3. 리뷰를 쓰거나 고칠 때 `photoKey`를 보냅니다.
+
+        두 헤더는 주소의 서명에 포함되므로 빼거나 바꾸면 업로드가 거부됩니다.
+        저장소가 412로 응답하면 이미 사용된 주소이므로, 새 주소를 받아 다시 올립니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUploadRequest'
+            example:
+              contentType: image/jpeg
+              fileSize: 2450000
+      responses:
+        '201':
+          description: 발급 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+              example:
+                data:
+                  photoKey: reviews/usr_minji01/5e4d3c2b.jpg
+                  uploadUrl: https://storage.example.com/reviews/usr_minji01/5e4d3c2b.jpg?X-Amz-Signature=abc123
+                  expiresAt: '2026-12-21T12:10:00+09:00'
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /restaurants/{restaurantId}/reviews:
+    post:
+      tags: [리뷰]
+      operationId: createReview
+      summary: 리뷰 작성
+      description: |
+        손님(CUSTOMER)만 쓸 수 있으며, 예약하지 않았어도 쓸 수 있습니다. 한 맛집에 여러 번 쓸 수 있습니다.
+
+        `reservationId`를 보내면 서버가 예약 기록을 확인해 방문 날짜(`visitedOn`)를 채웁니다.
+        본인의 예약이고, 이 맛집의 확정된 예약이며, 시작 시각이 지났어야 합니다. 예약 하나에는 리뷰를 하나만 연결할 수 있습니다.
+
+        본인이 올린 사진이 아니거나 업로드가 끝나지 않은 `photoKey`를 보내면 400으로 응답합니다.
+      parameters:
+        - $ref: '#/components/parameters/RestaurantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReviewRequest'
+            examples:
+              withReservation:
+                summary: 예약하고 방문한 손님
+                value:
+                  rating: 5
+                  content: 제철 생선이 신선했고 설명도 친절했어요.
+                  hashtags: [오마카세, 기념일]
+                  photoKeys: [reviews/usr_minji01/5e4d3c2b.jpg]
+                  reservationId: c9d8e7f6-3a2b-4c1d-9e0f-5a6b7c8d9e01
+              withoutReservation:
+                summary: 예약 없이 쓰는 손님
+                value:
+                  rating: 4
+                  content: 점심에 다녀왔는데 가격 대비 만족스러웠어요.
+      responses:
+        '201':
+          description: 작성 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+              examples:
+                withReservation:
+                  summary: 예약하고 방문한 손님
+                  value:
+                    data:
+                      id: d1e2f3a4-7b6c-4d5e-8f90-1a2b3c4d5e6f
+                      restaurant:
+                        id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                        name: 스시 하루
+                      author:
+                        id: usr_minji01
+                        nickname: 민지
+                      rating: 5
+                      content: 제철 생선이 신선했고 설명도 친절했어요.
+                      hashtags: [오마카세, 기념일]
+                      photos:
+                        - photoKey: reviews/usr_minji01/5e4d3c2b.jpg
+                          url: https://images.example.com/reviews/usr_minji01/5e4d3c2b.jpg
+                      visitedOn: '2026-12-20'
+                      createdAt: '2026-12-21T12:05:00+09:00'
+                      updatedAt: '2026-12-21T12:05:00+09:00'
+                    error: null
+                withoutReservation:
+                  summary: 예약 없이 쓰는 손님
+                  value:
+                    data:
+                      id: e2f3a4b5-8c7d-4e6f-9a01-2b3c4d5e6f70
+                      restaurant:
+                        id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                        name: 스시 하루
+                      author:
+                        id: usr_junho02
+                        nickname: 준호
+                      rating: 4
+                      content: 점심에 다녀왔는데 가격 대비 만족스러웠어요.
+                      hashtags: []
+                      photos: []
+                      visitedOn: null
+                      createdAt: '2026-12-21T11:00:00+09:00'
+                      updatedAt: '2026-12-21T11:00:00+09:00'
+                    error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 맛집 또는 예약을 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                restaurant:
+                  summary: 맛집이 없음
+                  value:
+                    data: null
+                    error:
+                      code: RESTAURANT_NOT_FOUND
+                      message: 맛집을 찾을 수 없습니다.
+                reservation:
+                  summary: 예약이 없음
+                  value:
+                    data: null
+                    error:
+                      code: RESERVATION_NOT_FOUND
+                      message: 예약을 찾을 수 없습니다.
+        '409':
+          description: 예약을 리뷰에 연결할 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notReviewable:
+                  summary: 취소했거나, 아직 방문 전이거나, 다른 맛집의 예약
+                  value:
+                    data: null
+                    error:
+                      code: RESERVATION_NOT_REVIEWABLE
+                      message: 방문을 확인할 수 없는 예약입니다.
+                alreadyReviewed:
+                  summary: 이미 리뷰를 쓴 예약
+                  value:
+                    data: null
+                    error:
+                      code: RESERVATION_ALREADY_REVIEWED
+                      message: 이미 리뷰를 작성한 예약입니다.
+    get:
+      tags: [리뷰]
+      operationId: listRestaurantReviews
+      summary: 맛집의 리뷰 목록
+      description: 최근에 작성한 순서로 돌려줍니다.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RestaurantId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewCursorResponse'
+              example:
+                data:
+                  items:
+                    - id: d1e2f3a4-7b6c-4d5e-8f90-1a2b3c4d5e6f
+                      restaurant:
+                        id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                        name: 스시 하루
+                      author:
+                        id: usr_minji01
+                        nickname: 민지
+                      rating: 5
+                      content: 제철 생선이 신선했고 설명도 친절했어요.
+                      hashtags: [오마카세, 기념일]
+                      photos:
+                        - photoKey: reviews/usr_minji01/5e4d3c2b.jpg
+                          url: https://images.example.com/reviews/usr_minji01/5e4d3c2b.jpg
+                      visitedOn: '2026-12-20'
+                      createdAt: '2026-12-21T12:05:00+09:00'
+                      updatedAt: '2026-12-21T12:05:00+09:00'
+                    - id: e2f3a4b5-8c7d-4e6f-9a01-2b3c4d5e6f70
+                      restaurant:
+                        id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                        name: 스시 하루
+                      author:
+                        id: usr_junho02
+                        nickname: 준호
+                      rating: 4
+                      content: 점심에 다녀왔는데 가격 대비 만족스러웠어요.
+                      hashtags: []
+                      photos: []
+                      visitedOn: null
+                      createdAt: '2026-12-21T11:00:00+09:00'
+                      updatedAt: '2026-12-21T11:00:00+09:00'
+                  nextCursor: null
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/RestaurantNotFound'
+
+  /reviews/{reviewId}:
+    get:
+      tags: [리뷰]
+      operationId: getReview
+      summary: 리뷰 상세 조회
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      responses:
+        '200':
+          description: 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+              example:
+                data:
+                  id: d1e2f3a4-7b6c-4d5e-8f90-1a2b3c4d5e6f
+                  restaurant:
+                    id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                    name: 스시 하루
+                  author:
+                    id: usr_minji01
+                    nickname: 민지
+                  rating: 5
+                  content: 제철 생선이 신선했고 설명도 친절했어요.
+                  hashtags: [오마카세, 기념일]
+                  photos:
+                    - photoKey: reviews/usr_minji01/5e4d3c2b.jpg
+                      url: https://images.example.com/reviews/usr_minji01/5e4d3c2b.jpg
+                  visitedOn: '2026-12-20'
+                  createdAt: '2026-12-21T12:05:00+09:00'
+                  updatedAt: '2026-12-21T12:05:00+09:00'
+                error: null
+        '404':
+          $ref: '#/components/responses/ReviewNotFound'
+    patch:
+      tags: [리뷰]
+      operationId: updateReview
+      summary: 리뷰 수정
+      description: |
+        작성자 본인만 고칠 수 있습니다. 보낸 필드만 바뀌고, 보내지 않은 필드는 그대로입니다.
+        `hashtags`와 `photoKeys`는 보낸 목록으로 통째로 바뀌며, 빈 배열을 보내면 모두 지워집니다.
+        방문 날짜는 바꿀 수 없습니다.
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReviewRequest'
+            example:
+              rating: 4
+              hashtags: [오마카세]
+      responses:
+        '200':
+          description: 수정 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+              example:
+                data:
+                  id: d1e2f3a4-7b6c-4d5e-8f90-1a2b3c4d5e6f
+                  restaurant:
+                    id: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+                    name: 스시 하루
+                  author:
+                    id: usr_minji01
+                    nickname: 민지
+                  rating: 4
+                  content: 제철 생선이 신선했고 설명도 친절했어요.
+                  hashtags: [오마카세]
+                  photos:
+                    - photoKey: reviews/usr_minji01/5e4d3c2b.jpg
+                      url: https://images.example.com/reviews/usr_minji01/5e4d3c2b.jpg
+                  visitedOn: '2026-12-20'
+                  createdAt: '2026-12-21T12:05:00+09:00'
+                  updatedAt: '2026-12-22T09:00:00+09:00'
+                error: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ReviewNotFound'
+    delete:
+      tags: [리뷰]
+      operationId: deleteReview
+      summary: 리뷰 삭제
+      description: 작성자 본인과 서비스 관리자(ADMIN)만 지울 수 있습니다.
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      responses:
+        '204':
+          description: 삭제 성공 (본문 없음)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ReviewNotFound'
+
 components:
   securitySchemes:
     cookieAuth:
@@ -205,6 +1101,55 @@ components:
       schema:
         type: string
       example: usr_junho02
+    RestaurantId:
+      name: restaurantId
+      in: path
+      required: true
+      description: 맛집 ID (UUID). 형식이 잘못된 ID도 404로 응답합니다.
+      schema:
+        type: string
+      example: 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
+
+    ReservationId:
+      name: reservationId
+      in: path
+      required: true
+      description: 예약 ID (UUID). 형식이 잘못된 ID도 404로 응답합니다.
+      schema:
+        type: string
+      example: c9d8e7f6-3a2b-4c1d-9e0f-5a6b7c8d9e01
+    ReviewId:
+      name: reviewId
+      in: path
+      required: true
+      description: 리뷰 ID (UUID). 형식이 잘못된 ID도 404로 응답합니다.
+      schema:
+        type: string
+      example: d1e2f3a4-7b6c-4d5e-8f90-1a2b3c4d5e6f
+    ReservationDate:
+      name: date
+      in: query
+      required: true
+      description: 조회할 날짜 (한국 시간 기준, YYYY-MM-DD)
+      schema:
+        type: string
+        format: date
+      example: '2026-12-20'
+    Cursor:
+      name: cursor
+      in: query
+      description: 이전 응답의 nextCursor 값. 첫 요청에는 보내지 않습니다.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      description: 한 번에 받을 개수
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
 
   responses:
     ValidationError:
@@ -229,6 +1174,28 @@ components:
             error:
               code: UNAUTHORIZED
               message: 로그인이 필요합니다.
+    Forbidden:
+      description: 로그인했지만 권한이 없음
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            data: null
+            error:
+              code: FORBIDDEN
+              message: 권한이 없습니다.
+    ReviewNotFound:
+      description: 리뷰를 찾을 수 없음
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            data: null
+            error:
+              code: REVIEW_NOT_FOUND
+              message: 리뷰를 찾을 수 없습니다.
     UserNotFound:
       description: 회원을 찾을 수 없음
       content:
@@ -240,6 +1207,17 @@ components:
             error:
               code: USER_NOT_FOUND
               message: 회원을 찾을 수 없습니다.
+    RestaurantNotFound:
+      description: 맛집을 찾을 수 없음
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            data: null
+            error:
+              code: RESTAURANT_NOT_FOUND
+              message: 맛집을 찾을 수 없습니다.
 
   schemas:
     # ---------- 공통 ----------
@@ -262,10 +1240,19 @@ components:
               description: 사람이 읽는 설명
 
     # ---------- 회원 ----------
+    UserRole:
+      type: string
+      description: CUSTOMER(손님), OWNER(매장 관리자), ADMIN(서비스 관리자)
+      enum: [CUSTOMER, OWNER, ADMIN]
+
     CreateUserRequest:
       type: object
-      required: [email, password, nickname]
+      required: [email, password, nickname, role]
       properties:
+        role:
+          type: string
+          description: 가입할 때 고르는 역할. 이후에는 바꿀 수 없으며 ADMIN으로는 가입할 수 없습니다.
+          enum: [CUSTOMER, OWNER]
         email:
           type: string
           format: email
@@ -295,8 +1282,10 @@ components:
     Me:
       type: object
       description: 본인에게만 보여 주는 내 정보
-      required: [id, email, nickname, createdAt]
+      required: [id, email, nickname, role, createdAt]
       properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
         id:
           type: string
         email:
@@ -336,5 +1325,513 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/UserProfile'
+        error:
+          type: 'null'
+
+    # ---------- 맛집 ----------
+    RestaurantCategory:
+      type: string
+      description: FINE_DINING(파인다이닝), OMAKASE(오마카세), LOCAL(지역 맛집)
+      enum: [FINE_DINING, OMAKASE, LOCAL]
+
+    Region:
+      type: string
+      description: 17개 시·도
+      enum:
+        - SEOUL # 서울
+        - BUSAN # 부산
+        - DAEGU # 대구
+        - INCHEON # 인천
+        - GWANGJU # 광주
+        - DAEJEON # 대전
+        - ULSAN # 울산
+        - SEJONG # 세종
+        - GYEONGGI # 경기
+        - GANGWON # 강원
+        - CHUNGBUK # 충북
+        - CHUNGNAM # 충남
+        - JEONBUK # 전북
+        - JEONNAM # 전남
+        - GYEONGBUK # 경북
+        - GYEONGNAM # 경남
+        - JEJU # 제주
+
+    CreateRestaurantRequest:
+      type: object
+      required: [name, category, region, address]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        category:
+          $ref: '#/components/schemas/RestaurantCategory'
+        region:
+          $ref: '#/components/schemas/Region'
+        address:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    Restaurant:
+      type: object
+      required: [id, name, category, region, address, averageRating, reviewCount, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/RestaurantCategory'
+        region:
+          $ref: '#/components/schemas/Region'
+        address:
+          type: string
+        averageRating:
+          type: [number, 'null']
+          description: 평균 별점 (소수 첫째 자리까지). 리뷰가 없으면 null
+          minimum: 1
+          maximum: 5
+        reviewCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+
+    RestaurantResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          $ref: '#/components/schemas/Restaurant'
+        error:
+          type: 'null'
+
+    RestaurantPageResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          type: object
+          required: [items, page, size, totalCount]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Restaurant'
+            page:
+              type: integer
+              minimum: 1
+            size:
+              type: integer
+              minimum: 1
+            totalCount:
+              type: integer
+              description: 조건에 맞는 맛집의 전체 개수
+              minimum: 0
+        error:
+          type: 'null'
+
+    RestaurantCursorResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          type: object
+          required: [items, nextCursor]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Restaurant'
+            nextCursor:
+              type: [string, 'null']
+              description: 다음 요청에 보낼 커서. 마지막이면 null
+        error:
+          type: 'null'
+
+    # ---------- 예약 ----------
+    CreateTimeSlotRequest:
+      type: object
+      required: [startAt, capacity]
+      properties:
+        startAt:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+          description: 이 시간대에 받을 수 있는 총 인원
+          minimum: 1
+          maximum: 500
+
+    TimeSlot:
+      type: object
+      required: [id, startAt, capacity, remainingCount, cancelDeadline]
+      properties:
+        id:
+          type: string
+          format: uuid
+        startAt:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+          description: 총 인원
+          minimum: 1
+        remainingCount:
+          type: integer
+          description: 더 예약할 수 있는 인원. 0이면 마감
+          minimum: 0
+        cancelDeadline:
+          $ref: '#/components/schemas/CancelDeadline'
+
+    CancelDeadline:
+      type: string
+      format: date-time
+      description: 취소 마감 시각. 이미 지났다면 예약 전에 취소할 수 없다고 안내합니다.
+
+    ReservationStatus:
+      type: string
+      description: CONFIRMED(확정), CANCELLED(취소)
+      enum: [CONFIRMED, CANCELLED]
+
+    CreateReservationRequest:
+      type: object
+      required: [timeSlotId, partySize]
+      properties:
+        timeSlotId:
+          type: string
+          format: uuid
+        partySize:
+          type: integer
+          description: 예약 인원
+          minimum: 1
+          maximum: 20
+
+    CancelReservationRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          description: 취소만 가능하므로 CANCELLED만 보낼 수 있습니다.
+          enum: [CANCELLED]
+
+    Reservation:
+      type: object
+      description: 손님이 보는 예약
+      required: [id, restaurant, startAt, partySize, status, cancelDeadline, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        restaurant:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        startAt:
+          type: string
+          format: date-time
+        partySize:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        cancelDeadline:
+          $ref: '#/components/schemas/CancelDeadline'
+        createdAt:
+          type: string
+          format: date-time
+
+    RestaurantReservation:
+      type: object
+      description: 매장 관리자가 보는 예약
+      required: [id, customer, startAt, partySize, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        customer:
+          type: object
+          required: [id, nickname]
+          properties:
+            id:
+              type: string
+            nickname:
+              type: string
+        startAt:
+          type: string
+          format: date-time
+        partySize:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        createdAt:
+          type: string
+          format: date-time
+
+    TimeSlotResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          $ref: '#/components/schemas/TimeSlot'
+        error:
+          type: 'null'
+
+    TimeSlotListResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/TimeSlot'
+        error:
+          type: 'null'
+
+    ReservationResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          $ref: '#/components/schemas/Reservation'
+        error:
+          type: 'null'
+
+    ReservationCursorResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          type: object
+          required: [items, nextCursor]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Reservation'
+            nextCursor:
+              type: [string, 'null']
+              description: 다음 요청에 보낼 커서. 마지막이면 null
+        error:
+          type: 'null'
+
+    RestaurantReservationListResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/RestaurantReservation'
+        error:
+          type: 'null'
+
+    # ---------- 리뷰 ----------
+    CreateUploadRequest:
+      type: object
+      required: [contentType, fileSize]
+      properties:
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+        fileSize:
+          type: integer
+          description: 파일 크기 (바이트, 최대 10MB)
+          minimum: 1
+          maximum: 10485760
+
+    Upload:
+      type: object
+      required: [photoKey, uploadUrl, expiresAt]
+      properties:
+        photoKey:
+          type: string
+          description: 저장소 안에서 사진을 구분하는 이름
+        uploadUrl:
+          type: string
+          format: uri
+          description: 사진을 PUT으로 올릴 임시 주소
+        expiresAt:
+          type: string
+          format: date-time
+          description: 업로드 주소의 만료 시각 (발급 후 10분)
+
+    Rating:
+      type: integer
+      description: 별점 (1~5)
+      minimum: 1
+      maximum: 5
+
+    ReviewContent:
+      type: string
+      minLength: 10
+      maxLength: 2000
+
+    Hashtags:
+      type: array
+      description: '# 없이 보내는 해시태그 (최대 10개)'
+      maxItems: 10
+      uniqueItems: true
+      items:
+        type: string
+        minLength: 1
+        maxLength: 20
+        pattern: '^[가-힣a-zA-Z0-9_]+$'
+
+    PhotoKeys:
+      type: array
+      description: 업로드한 사진의 photoKey (최대 5장, 보낸 순서대로 표시)
+      maxItems: 5
+      uniqueItems: true
+      items:
+        type: string
+
+    CreateReviewRequest:
+      type: object
+      required: [rating, content]
+      properties:
+        rating:
+          $ref: '#/components/schemas/Rating'
+        content:
+          $ref: '#/components/schemas/ReviewContent'
+        hashtags:
+          $ref: '#/components/schemas/Hashtags'
+        photoKeys:
+          $ref: '#/components/schemas/PhotoKeys'
+        reservationId:
+          type: string
+          format: uuid
+          description: 방문을 확인할 예약 ID. 예약하지 않았다면 보내지 않습니다.
+
+    UpdateReviewRequest:
+      type: object
+      description: 바꿀 필드를 하나 이상 보냅니다.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        rating:
+          $ref: '#/components/schemas/Rating'
+        content:
+          $ref: '#/components/schemas/ReviewContent'
+        hashtags:
+          $ref: '#/components/schemas/Hashtags'
+        photoKeys:
+          $ref: '#/components/schemas/PhotoKeys'
+
+    Review:
+      type: object
+      required:
+        - id
+        - restaurant
+        - author
+        - rating
+        - content
+        - hashtags
+        - photos
+        - visitedOn
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        restaurant:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        author:
+          type: object
+          required: [id, nickname]
+          properties:
+            id:
+              type: string
+            nickname:
+              type: string
+        rating:
+          $ref: '#/components/schemas/Rating'
+        content:
+          $ref: '#/components/schemas/ReviewContent'
+        hashtags:
+          $ref: '#/components/schemas/Hashtags'
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [photoKey, url]
+            properties:
+              photoKey:
+                type: string
+              url:
+                type: string
+                format: uri
+                description: 화면에 표시할 사진 주소
+        visitedOn:
+          type: [string, 'null']
+          format: date
+          description: 예약 기록으로 확인한 방문 날짜 (한국 시간). 연결된 예약이 없으면 null
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UploadResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          $ref: '#/components/schemas/Upload'
+        error:
+          type: 'null'
+
+    ReviewResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          $ref: '#/components/schemas/Review'
+        error:
+          type: 'null'
+
+    ReviewCursorResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          type: object
+          required: [items, nextCursor]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Review'
+            nextCursor:
+              type: [string, 'null']
+              description: 다음 요청에 보낼 커서. 마지막이면 null
         error:
           type: 'null'
