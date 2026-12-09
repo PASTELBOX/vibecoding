@@ -8,6 +8,14 @@
 @restaurantId = 3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c
 @timeSlotId = b7c1f0a2-5d3e-4c86-a1f4-9e8d7c6b5a40
 @reservationId = c9d8e7f6-3a2b-4c1d-9e0f-5a6b7c8d9e01
+# 실제 백엔드 서버(npm run dev) 주소. 위 baseUrl 대신 쓰면 진짜 서버에 요청한다.
+@devUrl = http://localhost:3000
+
+### 0. 헬스 체크 → 200 (목 서버)
+GET {{baseUrl}}/health
+
+### 0-1. 헬스 체크 → 200 (실제 백엔드 서버)
+GET {{devUrl}}/health
 
 ### 1. 회원가입 → 201
 POST {{baseUrl}}/users
