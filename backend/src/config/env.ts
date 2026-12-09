@@ -6,6 +6,9 @@ const envSchema = z.object({
     .string()
     .min(1)
     .refine((value) => value.startsWith('postgres://') || value.startsWith('postgresql://')),
+  // 세션 쿠키 서명용 비밀값. 짧으면 추측당하기 쉬우므로 32자 이상만 허용한다.
+  BETTER_AUTH_SECRET: z.string().min(32),
+  BETTER_AUTH_URL: z.url(),
 })
 
 const result = envSchema.safeParse(process.env)
