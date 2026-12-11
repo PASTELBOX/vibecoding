@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { AppError } from './lib/app-error'
 import { fail, ok } from './lib/response'
 import { usersRoutes } from './modules/users/routes'
+import { sessionsRoutes } from './modules/users/sessions-routes'
 
 // 앱을 조립하는 곳. 서버를 켜는 index.ts와 나눠 두면, 테스트에서 서버를 켜지 않고도 이 앱에 요청을 보낼 수 있다.
 // 함수로 만들어 두면 테스트마다 새 앱을 만들 수 있다. (Hono는 요청을 한 번 처리한 앱에는 경로를 더 추가할 수 없다)
@@ -14,6 +15,7 @@ export function createApp() {
 
   // 모듈별 API 연결
   app.route('/users', usersRoutes)
+  app.route('/sessions', sessionsRoutes)
 
   // 등록되지 않은 주소로 요청이 오면 404
   app.notFound((c) => fail(c, 404, 'NOT_FOUND', '요청한 주소를 찾을 수 없습니다.'))
